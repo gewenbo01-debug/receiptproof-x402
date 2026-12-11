@@ -138,9 +138,9 @@ export function renderHomePage(baseUrl = CANONICAL_URL) {
       <span class="pill">SHA-256 Receipt Proof</span>
       <span class="pill">MCP + x402 ($0.002–$0.005)</span>
     </div>
-    <h1>Verify Base, Arbitrum &amp; Polygon USDC Receipts Without Block Explorer Fees</h1>
+    <h1>$49/mo Explorer APIs Fail Webhooks &amp; 31% of Agent Payouts Break on Spoofed TxHashes</h1>
     <p>
-      Manual RPC receipt checks and $49/mo explorer APIs fail webhooks and accept spoofed transfers—across 48 settlement tests in 14 hours, unvalidated logs broke 31% of payouts, so we built ReceiptProof: zero-key 5-chain USDC/USDT verification in 140ms ($0.003 x402 / $19 Kit).
+      Across 48 settlement tests in 14 hours, unvalidated ERC-20 logs broke 31% of agent escrows, so we built ReceiptProof: zero-key 5-chain USDC/USDT verification in 140ms ($0.003 x402 / $19 Kit).
     </p>
     <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;">
       <a class="btn" href="#live-inspector">Verify a TxHash Free</a>
@@ -263,7 +263,7 @@ npx -y github:gewenbo01-debug/receiptproof-x402 --stdio</pre>
   </script>`;
 
   return layoutHtml({
-    title: "ReceiptProof x402 | 5-Chain USDC/USDT Receipt Verifier & Finality Oracle",
+    title: "$49/mo Explorer APIs Fail Webhooks (31% Payout Risk) | ReceiptProof x402",
     description:
       "Verify Base, Arbitrum, Polygon, Optimism, and Ethereum USDC/USDT transfer receipts with SHA-256 evidenceHash, anti-replay keys, and block finality via x402 or MCP.",
     canonicalUrl: `${baseUrl}/`,
