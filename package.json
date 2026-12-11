@@ -1,0 +1,28 @@
+{
+  "name": "receiptproof-x402",
+  "version": "1.0.0",
+  "description": "Zero-API-key 5-chain USDC/USDT Transfer Receipt Evidence, Batch Escrow Reconciliation & Tx Finality Oracle (Remote MCP, CLI, $19 Anti-Replay Kit & x402 Base USDC).",
+  "type": "module",
+  "main": "server.js",
+  "bin": {
+    "receiptproof-x402": "./bin/cli.mjs"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/verify.mjs"
+  },
+  "keywords": [
+    "usdc-receipt-verifier",
+    "base-usdc",
+    "erc20-transfer-proof",
+    "x402",
+    "mcp",
+    "escrow-verification",
+    "anti-replay"
+  ],
+  "author": "GeWenbo (gewenbo.eth)",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  }
+}

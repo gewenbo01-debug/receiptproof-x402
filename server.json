@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.gewenbo01-debug/receiptproof-x402",
+  "title": "ReceiptProof x402 — 5-Chain USDC/USDT Receipt Evidence & Finality Oracle",
+  "description": "Zero-key 5-chain USDC/USDT transfer proof, batch reconciliation & finality oracle.",
+  "repository": {
+    "url": "https://github.com/gewenbo01-debug/receiptproof-x402",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://receipt.psyverse.fun/mcp"
+    }
+  ]
+}

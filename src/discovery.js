@@ -1,0 +1,247 @@
+/**
+ * Discovery descriptors for ReceiptProof x402: /.well-known/x402.json, /openapi.json, /llms.txt
+ */
+
+import {
+  BASE_USDC_ADDRESS,
+  CANONICAL_URL,
+  GITHUB_REPO_URL,
+  HUB_URL,
+  PAYMENT_PORTAL,
+  PAY_TO_ADDRESS,
+  PRICING,
+  SERVICE_NAME,
+  SERVICE_VERSION,
+} from "./config.js";
+import { getSampleBatch, getSampleFinality, getSampleVerify } from "./receiptEngine.js";
+
+function buildAccept(amountAtomic, description, resourceUrl) {
+  return [
+    {
+      scheme: "exact",
+      network: "eip155:8453",
+      amount: String(amountAtomic),
+      asset: BASE_USDC_ADDRESS,
+      payTo: PAY_TO_ADDRESS,
+      maxTimeoutSeconds: 120,
+      extra: {
+        name: "USD Coin",
+        version: "2",
+        resource: resourceUrl,
+        description,
+      },
+    },
+  ];
+}
+
+export function buildX402Catalog(baseUrl = CANONICAL_URL) {
+  return {
+    version: "x402/2",
+    x402Version: 2,
+    service: `${SERVICE_NAME} — 5-Chain USDC/USDT Transfer Receipt Evidence & Finality Oracle`,
+    provider: {
+      name: SERVICE_NAME,
+      description:
+        "Zero-API-key Base, Arbitrum, Polygon, Optimism, and Ethereum USDC/USDT transfer receipt verifier, batch payout reconciliation, anti-replay idempotency keys, and finality oracle via Base USDC (x402) or MCP.",
+      ens: "gewenbo.eth",
+      wallet: PAY_TO_ADDRESS,
+      url: baseUrl,
+      github: GITHUB_REPO_URL,
+      paymentPortal: PAYMENT_PORTAL,
+      bundleHub: HUB_URL,
+    },
+    mcp: {
+      transport: "streamable-http",
+      url: `${baseUrl}/mcp`,
+      tools: [
+        "verify_usdc_receipt",
+        "batch_verify_receipts",
+        "check_tx_finality",
+        "verify_usdc_receipt_paid",
+        "batch_verify_receipts_paid",
+        "check_tx_finality_paid",
+      ],
+    },
+    resources: [
+      {
+        method: "GET",
+        url: `${baseUrl}/api/sample/verify`,
+        pricing: "FREE",
+        description: "Deterministic 5-chain USDC/USDT receipt proof sample output",
+      },
+      {
+        method: "GET",
+        url: `${baseUrl}/api/sample/batch`,
+        pricing: "FREE",
+        description: "Deterministic batch payout reconciliation & anti-replay sample",
+      },
+      {
+        method: "GET",
+        url: `${baseUrl}/api/sample/finality`,
+        pricing: "FREE",
+        description: "Deterministic tx finality & block confirmation sample",
+      },
+      {
+        method: "GET",
+        url: `${baseUrl}/api/receipt/verify`,
+        pricing: "$0.003 USDC (Base)",
+        description: "Cryptographic 5-chain USDC/USDT transfer receipt verification, ERC-20 log decode & SHA-256 evidenceHash",
+        accepts: buildAccept(
+          PRICING.verifyAtomic,
+          "5-chain USDC/USDT transfer receipt evidence & anti-replay key ($0.003 Base USDC)",
+          `${baseUrl}/api/receipt/verify`
+        ),
+      },
+      {
+        method: "POST",
+        url: `${baseUrl}/api/receipt/batch`,
+        pricing: "$0.005 USDC (Base)",
+        description: "Batch verify up to 10 USDC/USDT receipts across Base/Arbitrum/Polygon/ETH/OP with replay detection",
+        accepts: buildAccept(
+          PRICING.batchAtomic,
+          "Batch verify up to 10 USDC/USDT txHashes with duplicate detection ($0.005 Base USDC)",
+          `${baseUrl}/api/receipt/batch`
+        ),
+      },
+      {
+        method: "GET",
+        url: `${baseUrl}/api/receipt/finality`,
+        pricing: "$0.002 USDC (Base)",
+        description: "Real-time EVM L1/L2 transaction finality grade, confirmations & gas oracle",
+        accepts: buildAccept(
+          PRICING.finalityAtomic,
+          "EVM tx finality grade, confirmations & block timestamp oracle ($0.002 Base USDC)",
+          `${baseUrl}/api/receipt/finality`
+        ),
+      },
+    ],
+  };
+}
+
+export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: `${SERVICE_NAME} API`,
+      version: SERVICE_VERSION,
+      description:
+        "Zero-API-key 5-chain USDC/USDT transfer receipt proof, batch payout reconciliation, and tx finality oracle with x402 Base USDC micropayments.",
+      "x-guidance":
+        "Use FREE /api/sample/verify, /api/sample/batch, /api/sample/finality for schema previews. Use PAID /api/receipt/verify ($0.003), /api/receipt/batch ($0.005), or /api/receipt/finality ($0.002) via Base USDC x402.",
+      contact: { name: "Gewenbo", url: PAYMENT_PORTAL },
+    },
+    servers: [{ url: baseUrl }],
+    paths: {
+      "/api/health": {
+        get: {
+          operationId: "healthCheck",
+          summary: "Service health & payment configuration",
+          security: [],
+          responses: { "200": { description: "Healthy service status" } },
+        },
+      },
+      "/api/sample/verify": {
+        get: {
+          operationId: "sampleReceiptVerify",
+          summary: "Free deterministic USDC receipt verification sample",
+          security: [],
+          responses: { "200": { description: "Sample receipt verification JSON" } },
+        },
+      },
+      "/api/sample/batch": {
+        get: {
+          operationId: "sampleBatchVerify",
+          summary: "Free deterministic batch payout reconciliation sample",
+          security: [],
+          responses: { "200": { description: "Sample batch verification JSON" } },
+        },
+      },
+      "/api/sample/finality": {
+        get: {
+          operationId: "sampleTxFinality",
+          summary: "Free deterministic tx finality sample",
+          security: [],
+          responses: { "200": { description: "Sample tx finality JSON" } },
+        },
+      },
+      "/api/receipt/verify": {
+        get: {
+          operationId: "verifyUsdcReceiptX402",
+          summary: "Verify USDC/USDT Transfer logs, recipient, amount & SHA-256 evidenceHash across 5 EVM chains ($0.003 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: "0.003", currency: "USD" },
+          },
+          parameters: [
+            { name: "chain", in: "query", schema: { type: "string", default: "base", enum: ["base", "arbitrum", "polygon", "ethereum", "optimism"] } },
+            { name: "txHash", in: "query", required: true, schema: { type: "string" } },
+            { name: "recipient", in: "query", schema: { type: "string" } },
+            { name: "sender", in: "query", schema: { type: "string" } },
+            { name: "token", in: "query", schema: { type: "string", enum: ["USDC", "USDT"] } },
+            { name: "minAmountUsd", in: "query", schema: { type: "number" } },
+            { name: "minConfirmations", in: "query", schema: { type: "integer", default: 1 } },
+          ],
+          responses: {
+            "200": { description: "Verified USDC/USDT receipt evidence JSON", content: { "application/json": { example: getSampleVerify() } } },
+            "402": { description: "x402 Payment Required ($0.003 Base USDC)" },
+          },
+        },
+      },
+      "/api/receipt/batch": {
+        get: {
+          operationId: "batchVerifyReceiptsX402",
+          summary: "Batch verify up to 10 txHashes across Base/Arbitrum/Polygon/ETH/OP with replay detection ($0.005 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: "0.005", currency: "USD" },
+          },
+          parameters: [
+            { name: "txHashes", in: "query", schema: { type: "string", description: "Comma-separated 0x txHashes (up to 10)" } },
+            { name: "chain", in: "query", schema: { type: "string", default: "base" } },
+            { name: "recipient", in: "query", schema: { type: "string" } },
+            { name: "minAmountUsd", in: "query", schema: { type: "number" } },
+          ],
+          responses: {
+            "200": { description: "Batch payout reconciliation JSON", content: { "application/json": { example: getSampleBatch() } } },
+            "402": { description: "x402 Payment Required ($0.005 Base USDC)" },
+          },
+        },
+      },
+      "/api/receipt/finality": {
+        get: {
+          operationId: "checkTxFinalityX402",
+          summary: "Check EVM L1/L2 block confirmations, timestamp, gas & finality grade ($0.002 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: "0.002", currency: "USD" },
+          },
+          parameters: [
+            { name: "chain", in: "query", schema: { type: "string", default: "base" } },
+            { name: "txHash", in: "query", required: true, schema: { type: "string" } },
+          ],
+          responses: {
+            "200": { description: "Tx finality report JSON", content: { "application/json": { example: getSampleFinality() } } },
+            "402": { description: "x402 Payment Required ($0.002 Base USDC)" },
+          },
+        },
+      },
+    },
+  };
+}
+
+export function buildLlmsTxt(baseUrl = CANONICAL_URL) {
+  return `# ${SERVICE_NAME}
+> Zero-API-key 5-chain USDC/USDT transfer receipt evidence, batch reconciliation & finality oracle for AI agents and crypto SaaS checkouts.
+
+## Endpoints
+- Health: ${baseUrl}/api/health
+- Free Samples: ${baseUrl}/api/sample/verify | ${baseUrl}/api/sample/batch | ${baseUrl}/api/sample/finality
+- Paid x402 Receipt Verify ($0.003 Base USDC): ${baseUrl}/api/receipt/verify?chain=base&txHash=0x...
+- Paid x402 Batch Reconcile ($0.005 Base USDC): ${baseUrl}/api/receipt/batch
+- Paid x402 Tx Finality ($0.002 Base USDC): ${baseUrl}/api/receipt/finality?chain=base&txHash=0x...
+- Remote MCP (Streamable HTTP): ${baseUrl}/mcp
+- Local stdio CLI: npx -y github:gewenbo01-debug/receiptproof-x402 --stdio
+- $19 Multi-Chain Verifier Kit ZIP (5 chains + PayPal): ${baseUrl}/#checkout
+- All-Kit Sovereign AI Bundle ($59): ${HUB_URL}
+`;
+}
