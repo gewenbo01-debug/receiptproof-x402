@@ -10,7 +10,13 @@
 
 import readline from "node:readline";
 import { handleMcpRequest } from "../src/mcp.js";
-import { checkTxFinality, getSampleVerify, verifyStablecoinReceipt } from "../src/receiptEngine.js";
+import {
+  checkDuplicateBaseUsdcPayment,
+  checkTxFinality,
+  generateImporterSuite,
+  getSampleVerify,
+  verifyStablecoinReceipt,
+} from "../src/receiptEngine.js";
 
 function parseArgs(argv) {
   const out = {};
@@ -18,6 +24,13 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === "--stdio") out.stdio = true;
     else if (a === "--sample") out.sample = true;
+    else if (a === "--importer-suite") out.importerSuite = true;
+    else if (a === "--count" && argv[i + 1]) out.count = Number(argv[++i]);
+    else if (a === "--category" && argv[i + 1]) out.category = argv[++i];
+    else if (a === "--duplicate") out.duplicate = true;
+    else if (a === "--tx" && argv[i + 1]) out.txHash = argv[++i];
+    else if (a === "--sender" && argv[i + 1]) out.sender = argv[++i];
+    else if (a === "--amount-usd" && argv[i + 1]) out.amountUsd = Number(argv[++i]);
     else if (a === "--verify" && argv[i + 1]) out.verify = argv[++i];
     else if (a === "--finality" && argv[i + 1]) out.finality = argv[++i];
     else if (a === "--chain" && argv[i + 1]) out.chain = argv[++i];
@@ -53,7 +66,22 @@ async function main() {
     return;
   }
   if (args.help) {
-    console.log("ReceiptProof x402 CLI — --verify <txHash> --chain <base|arbitrum|polygon|ethereum|optimism>, --finality <txHash>, --sample, --stdio");
+    console.log("ReceiptProof x402 CLI — --verify <txHash> --chain <base|arbitrum|polygon|ethereum|optimism>, --finality <txHash>, --importer-suite [--count 24], --duplicate [--tx 0x... | --sender 0x... --recipient 0x...], --sample, --stdio");
+    return;
+  }
+  if (args.importerSuite) {
+    const res = generateImporterSuite({ count: args.count || 24, category: args.category || "all" });
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+  if (args.duplicate) {
+    const res = await checkDuplicateBaseUsdcPayment({
+      txHash: args.txHash || "",
+      sender: args.sender || "",
+      recipient: args.recipient || "",
+      amountUsd: args.amountUsd ?? null,
+    });
+    console.log(JSON.stringify(res, null, 2));
     return;
   }
   if (args.finality) {

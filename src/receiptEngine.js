@@ -575,3 +575,622 @@ export function getSampleFinality() {
     totalStablecoinUsd: 19,
   };
 }
+
+function addressToTopic(addr) {
+  return `0x000000000000000000000000${String(addr).trim().toLowerCase().slice(2)}`;
+}
+
+function formatAtomic6(atomicBigInt) {
+  const neg = atomicBigInt < 0n;
+  const abs = neg ? -atomicBigInt : atomicBigInt;
+  const whole = abs / 1_000_000n;
+  const frac = (abs % 1_000_000n).toString().padStart(6, "0");
+  return `${neg ? "-" : ""}${whole}.${frac}`;
+}
+
+function deterministicHex(seed, index, bytes = 32) {
+  return `0x${crypto
+    .createHash("sha256")
+    .update(`${seed}:${index}`)
+    .digest("hex")
+    .slice(0, bytes * 2)}`;
+}
+
+const IMPORTER_CATEGORIES = [
+  "valid_finalized",
+  "duplicate_log_index",
+  "pending_unfinalized",
+  "wrong_network_chain",
+  "wrong_token_contract",
+  "precision_decimal_drift",
+  "zero_value_or_reverted",
+  "multi_transfer_split_tx",
+];
+
+export function validateImporterSuiteParams({ count = 24, category = "all", seed = "base-usdc-v1", submissions = null } = {}) {
+  if (count !== undefined && count !== null && count !== "") {
+    const n = Number(count);
+    if (!Number.isInteger(n) || n < 1 || n > 240) {
+      return "Invalid count: must be an integer between 1 and 240.";
+    }
+  }
+  if (category && category !== "all" && !IMPORTER_CATEGORIES.includes(String(category))) {
+    return `Invalid category '${category}'. Supported: all, ${IMPORTER_CATEGORIES.join(", ")}`;
+  }
+  if (seed !== undefined && String(seed).length > 64) {
+    return "Invalid seed: max 64 characters.";
+  }
+  if (submissions !== null && submissions !== undefined && !Array.isArray(submissions)) {
+    return "Invalid submissions: expected an array of { caseId, accepted, atomicAmount }.";
+  }
+  return null;
+}
+
+export function generateImporterSuite({
+  count = 24,
+  seed = "base-usdc-v1",
+  category = "all",
+  submissions = null,
+} = {}) {
+  const err = validateImporterSuiteParams({ count, seed, category, submissions });
+  if (err) throw new Error(err);
+
+  const n = Number(count || 24);
+  const cleanSeed = String(seed || "base-usdc-v1").trim();
+  const baseUsdc = EVM_PAYMENT_CHAINS.base.tokens.USDC.address.toLowerCase();
+  const polygonUsdc = EVM_PAYMENT_CHAINS.polygon.tokens.USDC.address.toLowerCase();
+  const spoofedToken = "0xdead00000000000000000000000000000000beef";
+  const merchant = "0x240c74a953fc04fe8cd713c68b53e94d9b449f8c";
+  const feeWallet = "0x9999999999999999999999999999999999999999";
+
+  const cats = category === "all" ? IMPORTER_CATEGORIES : [category];
+  const cases = [];
+  let expectedAtomicTotal = 0n;
+  let totalEventRows = 0;
+  let acceptedCaseCount = 0;
+  let rejectedCaseCount = 0;
+  const summaryByCategory = {};
+
+  for (let i = 0; i < n; i++) {
+    const cat = cats[i % cats.length];
+    const caseId = `case-${String(i + 1).padStart(3, "0")}`;
+    const txHash = deterministicHex(cleanSeed, i * 11 + 1, 32);
+    const payer = deterministicHex(cleanSeed, i * 11 + 2, 20);
+    const blockNumber = 41300000 + i * 7;
+
+    let expectedAccepted = false;
+    let expectedAtomic = 0n;
+    let expectedRejectReason = null;
+    let events = [];
+
+    if (cat === "valid_finalized") {
+      const atomic = BigInt((1_000_000 + ((i % 25) + 1) * 500_000));
+      expectedAccepted = true;
+      expectedAtomic = atomic;
+      events = [
+        {
+          rowId: `${caseId}-r1`,
+          chainId: 8453,
+          txHash,
+          logIndex: 2,
+          blockNumber,
+          confirmations: 24,
+          txStatus: "0x1",
+          tokenAddress: baseUsdc,
+          symbol: "USDC",
+          decimals: 6,
+          from: payer,
+          to: merchant,
+          rawAmount: atomic.toString(),
+          idempotencyKey: `8453:${txHash}:2`,
+        },
+      ];
+    } else if (cat === "duplicate_log_index") {
+      const atomic = 19_000_000n;
+      expectedAccepted = true;
+      expectedAtomic = atomic;
+      expectedRejectReason = "duplicate_row_ignored_on_second_delivery";
+      const baseRow = {
+        chainId: 8453,
+        txHash,
+        logIndex: 4,
+        blockNumber,
+        confirmations: 32,
+        txStatus: "0x1",
+        tokenAddress: baseUsdc,
+        symbol: "USDC",
+        decimals: 6,
+        from: payer,
+        to: merchant,
+        rawAmount: atomic.toString(),
+        idempotencyKey: `8453:${txHash}:4`,
+      };
+      events = [
+        { rowId: `${caseId}-r1`, ...baseRow, expectedRowAccepted: true },
+        { rowId: `${caseId}-r2`, ...baseRow, expectedRowAccepted: false, duplicateOf: `${caseId}-r1` },
+      ];
+    } else if (cat === "pending_unfinalized") {
+      expectedAccepted = false;
+      expectedRejectReason = "unfinalized_or_pending";
+      events = [
+        {
+          rowId: `${caseId}-r1`,
+          chainId: 8453,
+          txHash,
+          logIndex: 1,
+          blockNumber: null,
+          confirmations: 0,
+          txStatus: null,
+          tokenAddress: baseUsdc,
+          symbol: "USDC",
+          decimals: 6,
+          from: payer,
+          to: merchant,
+          rawAmount: "5000000",
+          idempotencyKey: `8453:${txHash}:1`,
+        },
+      ];
+    } else if (cat === "wrong_network_chain") {
+      expectedAccepted = false;
+      expectedRejectReason = "wrong_network_chain";
+      events = [
+        {
+          rowId: `${caseId}-r1`,
+          chainId: 137,
+          txHash,
+          logIndex: 3,
+          blockNumber,
+          confirmations: 40,
+          txStatus: "0x1",
+          tokenAddress: polygonUsdc,
+          symbol: "USDC",
+          decimals: 6,
+          from: payer,
+          to: merchant,
+          rawAmount: "19000000",
+          idempotencyKey: `137:${txHash}:3`,
+        },
+      ];
+    } else if (cat === "wrong_token_contract") {
+      expectedAccepted = false;
+      expectedRejectReason = "spoofed_token_contract";
+      events = [
+        {
+          rowId: `${caseId}-r1`,
+          chainId: 8453,
+          txHash,
+          logIndex: 0,
+          blockNumber,
+          confirmations: 18,
+          txStatus: "0x1",
+          tokenAddress: spoofedToken,
+          symbol: "USDC",
+          decimals: 6,
+          from: payer,
+          to: merchant,
+          rawAmount: "59000000",
+          idempotencyKey: `8453:${txHash}:0`,
+        },
+      ];
+    } else if (cat === "precision_decimal_drift") {
+      expectedAccepted = true;
+      expectedAtomic = 300_000n;
+      events = [
+        {
+          rowId: `${caseId}-r1`,
+          chainId: 8453,
+          txHash,
+          logIndex: 1,
+          blockNumber,
+          confirmations: 20,
+          txStatus: "0x1",
+          tokenAddress: baseUsdc,
+          symbol: "USDC",
+          decimals: 6,
+          from: payer,
+          to: merchant,
+          rawAmount: "100000",
+          idempotencyKey: `8453:${txHash}:1`,
+        },
+        {
+          rowId: `${caseId}-r2`,
+          chainId: 8453,
+          txHash,
+          logIndex: 2,
+          blockNumber,
+          confirmations: 20,
+          txStatus: "0x1",
+          tokenAddress: baseUsdc,
+          symbol: "USDC",
+          decimals: 6,
+          from: payer,
+          to: merchant,
+          rawAmount: "200000",
+          idempotencyKey: `8453:${txHash}:2`,
+        },
+      ];
+    } else if (cat === "zero_value_or_reverted") {
+      expectedAccepted = false;
+      expectedRejectReason = "reverted_or_zero_amount";
+      events = [
+        {
+          rowId: `${caseId}-r1`,
+          chainId: 8453,
+          txHash,
+          logIndex: 0,
+          blockNumber,
+          confirmations: 15,
+          txStatus: "0x0",
+          tokenAddress: baseUsdc,
+          symbol: "USDC",
+          decimals: 6,
+          from: payer,
+          to: merchant,
+          rawAmount: "19000000",
+          idempotencyKey: `8453:${txHash}:0`,
+        },
+      ];
+    } else if (cat === "multi_transfer_split_tx") {
+      expectedAccepted = true;
+      expectedAtomic = 19_000_000n;
+      events = [
+        {
+          rowId: `${caseId}-r1`,
+          chainId: 8453,
+          txHash,
+          logIndex: 2,
+          blockNumber,
+          confirmations: 22,
+          txStatus: "0x1",
+          tokenAddress: baseUsdc,
+          symbol: "USDC",
+          decimals: 6,
+          from: payer,
+          to: merchant,
+          rawAmount: "19000000",
+          idempotencyKey: `8453:${txHash}:2`,
+          expectedRowAccepted: true,
+        },
+        {
+          rowId: `${caseId}-r2`,
+          chainId: 8453,
+          txHash,
+          logIndex: 3,
+          blockNumber,
+          confirmations: 22,
+          txStatus: "0x1",
+          tokenAddress: baseUsdc,
+          symbol: "USDC",
+          decimals: 6,
+          from: payer,
+          to: feeWallet,
+          rawAmount: "500000",
+          idempotencyKey: `8453:${txHash}:3`,
+          expectedRowAccepted: false,
+        },
+      ];
+    }
+
+    expectedAtomicTotal += expectedAtomic;
+    totalEventRows += events.length;
+    if (expectedAccepted) acceptedCaseCount++;
+    else rejectedCaseCount++;
+    summaryByCategory[cat] = (summaryByCategory[cat] || 0) + 1;
+
+    cases.push({
+      caseId,
+      category: cat,
+      targetChainId: 8453,
+      targetToken: baseUsdc,
+      targetRecipient: merchant,
+      expectedAccepted,
+      expectedAtomicAmount: expectedAtomic.toString(),
+      expectedDecimalAmount: formatAtomic6(expectedAtomic),
+      expectedRejectReason,
+      events,
+    });
+  }
+
+  let grading = null;
+  if (Array.isArray(submissions) && submissions.length > 0) {
+    const byId = new Map(cases.map((c) => [c.caseId, c]));
+    let passedCount = 0;
+    const failedCases = [];
+    for (const sub of submissions) {
+      const target = byId.get(String(sub?.caseId || ""));
+      if (!target) {
+        failedCases.push({ caseId: sub?.caseId || null, reason: "unknown_case_id" });
+        continue;
+      }
+      const subAccepted = Boolean(sub.accepted);
+      const subAtomic = String(sub.atomicAmount ?? (subAccepted ? target.expectedAtomicAmount : "0"));
+      if (subAccepted === target.expectedAccepted && subAtomic === target.expectedAtomicAmount) {
+        passedCount++;
+      } else {
+        failedCases.push({
+          caseId: target.caseId,
+          category: target.category,
+          expected: { accepted: target.expectedAccepted, atomicAmount: target.expectedAtomicAmount },
+          actual: { accepted: subAccepted, atomicAmount: subAtomic },
+        });
+      }
+    }
+    grading = {
+      gradedCount: submissions.length,
+      passedCount,
+      failedCount: failedCases.length,
+      accuracyPct: Number(((passedCount / submissions.length) * 100).toFixed(2)),
+      failedCases: failedCases.slice(0, 25),
+    };
+  }
+
+  return {
+    service: "receiptproof-x402",
+    suiteVersion: "base-usdc-importer-v1",
+    seed: cleanSeed,
+    categoryFilter: category,
+    caseCount: cases.length,
+    totalEventRows,
+    acceptedCaseCount,
+    rejectedCaseCount,
+    expectedAtomicTotal: expectedAtomicTotal.toString(),
+    expectedDecimalTotal: formatAtomic6(expectedAtomicTotal),
+    summaryByCategory,
+    grading,
+    suiteSha256: sha256({ cleanSeed, n, category, expectedAtomicTotal: expectedAtomicTotal.toString() }),
+    cases,
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+export function getSampleImporterSuite() {
+  const full = generateImporterSuite({ count: 8, seed: "base-usdc-sample", category: "all" });
+  return {
+    ...full,
+    sample: true,
+    note: "Free 8-case preview (1 per adversarial failure mode). Paid /api/receipt/importer-suite ($0.005 Base USDC) supports up to 240 cases & grades importer submissions.",
+  };
+}
+
+export function validateDuplicateCheckParams({ txHash = "", sender = "", recipient = "", amountUsd = null, amountAtomic = "", lookbackBlocks = 1500 } = {}) {
+  const hasHash = Boolean(String(txHash || "").trim());
+  const hasSender = Boolean(String(sender || "").trim());
+  const hasRecipient = Boolean(String(recipient || "").trim());
+
+  if (!hasHash && !hasSender && !hasRecipient) {
+    return "Provide txHash, or at least one of sender / recipient to scan Base USDC transfers.";
+  }
+  if (hasHash && !isValidTxHash(txHash)) {
+    return "Invalid txHash: expected 0x followed by 64 hex characters.";
+  }
+  if (hasSender && !isValidAddress(sender)) {
+    return "Invalid sender address: expected 0x followed by 40 hex characters.";
+  }
+  if (hasRecipient && !isValidAddress(recipient)) {
+    return "Invalid recipient address: expected 0x followed by 40 hex characters.";
+  }
+  if (amountUsd !== null && amountUsd !== undefined && amountUsd !== "") {
+    const n = Number(amountUsd);
+    if (!Number.isFinite(n) || n < 0 || n > 1_000_000_000) {
+      return "Invalid amountUsd: must be a non-negative number.";
+    }
+  }
+  if (amountAtomic !== undefined && amountAtomic !== null && amountAtomic !== "") {
+    if (!/^\d+$/.test(String(amountAtomic).trim())) {
+      return "Invalid amountAtomic: expected non-negative integer string.";
+    }
+  }
+  if (lookbackBlocks !== undefined && lookbackBlocks !== null && lookbackBlocks !== "") {
+    const lb = Number(lookbackBlocks);
+    if (!Number.isInteger(lb) || lb < 1 || lb > 10_000) {
+      return "Invalid lookbackBlocks: must be an integer between 1 and 10000.";
+    }
+  }
+  return null;
+}
+
+export async function checkDuplicateBaseUsdcPayment(
+  { txHash = "", sender = "", recipient = "", amountUsd = null, amountAtomic = "", lookbackBlocks = 1500 } = {},
+  fetcher = fetch
+) {
+  const err = validateDuplicateCheckParams({ txHash, sender, recipient, amountUsd, amountAtomic, lookbackBlocks });
+  if (err) throw new Error(err);
+
+  const baseConfig = EVM_PAYMENT_CHAINS.base;
+  const baseUsdc = baseConfig.tokens.USDC.address.toLowerCase();
+  const cleanHash = String(txHash || "").trim().toLowerCase();
+  let filterFrom = sender ? sender.trim().toLowerCase() : "";
+  let filterTo = recipient ? recipient.trim().toLowerCase() : "";
+  let targetAtomic = amountAtomic ? BigInt(String(amountAtomic).trim()) : null;
+  if (targetAtomic === null && amountUsd !== null && amountUsd !== undefined && amountUsd !== "") {
+    targetAtomic = BigInt(Math.round(Number(amountUsd) * 1_000_000));
+  }
+
+  const latestHexCall = await rpcCallWithFailover(baseConfig, "eth_blockNumber", [], fetcher);
+  const latestBlock = parseHexInt(latestHexCall.result);
+  const lb = Number(lookbackBlocks || 1500);
+
+  let fromBlock = Math.max(0, latestBlock - lb);
+  let toBlock = latestBlock;
+  let sourceReceipt = null;
+
+  if (cleanHash) {
+    const receiptCall = await rpcCallWithFailover(baseConfig, "eth_getTransactionReceipt", [cleanHash], fetcher);
+    const receipt = receiptCall.result;
+    if (!receipt) {
+      return {
+        service: "receiptproof-x402",
+        chain: "base",
+        chainId: 8453,
+        found: false,
+        isDuplicate: false,
+        duplicateRisk: "NOT_FOUND",
+        txHash: cleanHash,
+        matchCount: 0,
+        uniqueTxCount: 0,
+        totalSettledUsd: 0,
+        matches: [],
+        reason: "Transaction receipt not found on Base Mainnet.",
+        checkedAt: new Date().toISOString(),
+      };
+    }
+    const { stablecoinTransfers } = decodeReceiptTransfers(receipt, baseConfig);
+    const usdcTransfer = stablecoinTransfers.find((t) => t.contract === baseUsdc) || stablecoinTransfers[0] || null;
+    if (!usdcTransfer) {
+      return {
+        service: "receiptproof-x402",
+        chain: "base",
+        chainId: 8453,
+        found: true,
+        isDuplicate: false,
+        duplicateRisk: "NO_USDC_TRANSFER",
+        txHash: cleanHash,
+        matchCount: 0,
+        uniqueTxCount: 0,
+        totalSettledUsd: 0,
+        matches: [],
+        reason: "Transaction has no Base USDC Transfer logs.",
+        checkedAt: new Date().toISOString(),
+      };
+    }
+    if (!filterFrom) filterFrom = usdcTransfer.from;
+    if (!filterTo) filterTo = usdcTransfer.to;
+    if (targetAtomic === null) targetAtomic = BigInt(usdcTransfer.rawAmount);
+
+    const txBlk = parseHexInt(receipt.blockNumber);
+    const half = Math.max(100, Math.floor(lb / 2));
+    fromBlock = Math.max(0, txBlk - half);
+    toBlock = Math.min(latestBlock, txBlk + half);
+    sourceReceipt = {
+      txHash: cleanHash,
+      blockNumber: txBlk,
+      from: usdcTransfer.from,
+      to: usdcTransfer.to,
+      rawAmount: usdcTransfer.rawAmount,
+      amountUsd: usdcTransfer.amountFormatted,
+    };
+  }
+
+  const topics = [
+    TRANSFER_TOPIC,
+    filterFrom ? addressToTopic(filterFrom) : null,
+    filterTo ? addressToTopic(filterTo) : null,
+  ];
+  while (topics.length > 1 && topics[topics.length - 1] === null) topics.pop();
+
+  const logsCall = await rpcCallWithFailover(
+    baseConfig,
+    "eth_getLogs",
+    [
+      {
+        address: baseUsdc,
+        fromBlock: `0x${fromBlock.toString(16)}`,
+        toBlock: `0x${toBlock.toString(16)}`,
+        topics,
+      },
+    ],
+    fetcher,
+    5500
+  );
+
+  const rawLogs = Array.isArray(logsCall.result) ? logsCall.result : [];
+  const matches = [];
+  for (const log of rawLogs) {
+    const t = log.topics || [];
+    if (t.length < 3) continue;
+    const rawAmt = parseHexBigInt(log.data || "0x0");
+    if (targetAtomic !== null && rawAmt !== targetAtomic) continue;
+    const tx = String(log.transactionHash || "").toLowerCase();
+    const logIdx = parseHexInt(log.logIndex || "0x0");
+    const blk = parseHexInt(log.blockNumber || "0x0");
+    matches.push({
+      txHash: tx,
+      blockNumber: blk,
+      logIndex: logIdx,
+      from: topicToAddress(t[1]),
+      to: topicToAddress(t[2]),
+      rawAmount: rawAmt.toString(),
+      amountUsd: Number(formatAtomic6(rawAmt)),
+      idempotencyKey: `8453:${tx}:${logIdx}`,
+      explorerUrl: `${baseConfig.explorer}${tx}`,
+    });
+  }
+
+  const uniqueTxHashes = [...new Set(matches.map((m) => m.txHash))];
+  const totalSettledAtomic = matches.reduce((acc, m) => acc + BigInt(m.rawAmount), 0n);
+  const isDuplicate = uniqueTxHashes.length > 1;
+  const duplicateRisk = isDuplicate
+    ? "DUPLICATE_DETECTED"
+    : uniqueTxHashes.length === 1
+    ? "SINGLE_SETTLEMENT"
+    : "NONE";
+
+  const payload = {
+    service: "receiptproof-x402",
+    chain: "base",
+    chainId: 8453,
+    found: matches.length > 0,
+    isDuplicate,
+    duplicateRisk,
+    sourceReceipt,
+    query: {
+      txHash: cleanHash || null,
+      sender: filterFrom || null,
+      recipient: filterTo || null,
+      targetAtomic: targetAtomic !== null ? targetAtomic.toString() : null,
+      targetUsd: targetAtomic !== null ? Number(formatAtomic6(targetAtomic)) : null,
+      scannedBlockRange: { fromBlock, toBlock, span: toBlock - fromBlock + 1 },
+    },
+    matchCount: matches.length,
+    uniqueTxCount: uniqueTxHashes.length,
+    uniqueTxHashes,
+    totalSettledAtomic: totalSettledAtomic.toString(),
+    totalSettledUsd: Number(formatAtomic6(totalSettledAtomic)),
+    matches: matches.slice(0, 50),
+    rpcUsed: logsCall.rpcUsed,
+    checkedAt: new Date().toISOString(),
+  };
+
+  payload.traceReceipt = sha256({
+    chainId: 8453,
+    uniqueTxHashes,
+    totalSettledAtomic: payload.totalSettledAtomic,
+    fromBlock,
+    toBlock,
+  });
+  return payload;
+}
+
+export function getSampleDuplicateCheck() {
+  const tx1 = "0x4e7c9b7f98d8b2e3a1f05f29c7b6a12d5e7f890123456789abcdef0123456789";
+  const tx2 = "0x8b1a2c3d4e5f67890123456789abcdef0123456789abcdef0123456789abcdef";
+  const sender = "0x171d8021b98c53dcbb3c9c30cbbbeb1b01850fca";
+  const recipient = "0x240c74a953fc04fe8cd713c68b53e94d9b449f8c";
+  return {
+    service: "receiptproof-x402",
+    sample: true,
+    chain: "base",
+    chainId: 8453,
+    found: true,
+    isDuplicate: true,
+    duplicateRisk: "DUPLICATE_DETECTED",
+    query: {
+      txHash: tx1,
+      sender,
+      recipient,
+      targetAtomic: "19000000",
+      targetUsd: 19,
+      scannedBlockRange: { fromBlock: 41288700, toBlock: 41290200, span: 1501 },
+    },
+    matchCount: 2,
+    uniqueTxCount: 2,
+    uniqueTxHashes: [tx1, tx2],
+    totalSettledAtomic: "38000000",
+    totalSettledUsd: 38,
+    matches: [
+      { txHash: tx1, blockNumber: 41289450, logIndex: 3, from: sender, to: recipient, rawAmount: "19000000", amountUsd: 19, idempotencyKey: `8453:${tx1}:3` },
+      { txHash: tx2, blockNumber: 41289462, logIndex: 1, from: sender, to: recipient, rawAmount: "19000000", amountUsd: 19, idempotencyKey: `8453:${tx2}:1` },
+    ],
+    traceReceipt: "a7c2e1f9b03847d6c5e1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7",
+  };
+}

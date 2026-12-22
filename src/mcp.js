@@ -5,8 +5,12 @@
 import { PRICING, SERVICE_ID, SERVICE_NAME, SERVICE_VERSION } from "./config.js";
 import {
   batchVerifyReceipts,
+  checkDuplicateBaseUsdcPayment,
   checkTxFinality,
+  generateImporterSuite,
   validateBatchParams,
+  validateDuplicateCheckParams,
+  validateImporterSuiteParams,
   validateVerifyParams,
   verifyStablecoinReceipt,
 } from "./receiptEngine.js";
@@ -177,6 +181,94 @@ const TOOL_LIST = [
       },
     },
   },
+  {
+    name: "generate_receipt_importer_suite",
+    description:
+      "Generate up to 240 synthetic Base USDC receipt reconciliation tests across 8 failure modes (duplicates, pending, wrong network, spoofed ERC-20, precision drift) and optionally grade importer submissions.",
+    annotations: {
+      title: "Base USDC Importer Test Suite Generator",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        count: { type: "integer", minimum: 1, maximum: 240, description: "Number of synthetic cases (1-240, default 24)" },
+        category: { type: "string", enum: ["all", "valid_finalized", "duplicate_log_index", "pending_unfinalized", "wrong_network_chain", "wrong_token_contract", "precision_decimal_drift", "zero_value_or_reverted", "multi_transfer_split_tx"] },
+        seed: { type: "string", maxLength: 64 },
+      },
+    },
+  },
+  {
+    name: "check_duplicate_base_usdc_payment",
+    description:
+      "Detect whether a Base Mainnet USDC payment settled twice by scanning eth_getLogs using txHash or sender/recipient/amountUsd.",
+    annotations: {
+      title: "Base USDC Duplicate Settlement Detector",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        txHash: { type: "string", minLength: 66, maxLength: 66 },
+        sender: { type: "string", minLength: 42, maxLength: 42 },
+        recipient: { type: "string", minLength: 42, maxLength: 42 },
+        amountUsd: { type: "number", minimum: 0 },
+        lookbackBlocks: { type: "integer", minimum: 1, maximum: 10000 },
+      },
+    },
+  },
+  {
+    name: "generate_receipt_importer_suite_paid",
+    description:
+      "Paid x402 endpoint ($0.005 Base USDC): generate up to 240 synthetic Base USDC receipt importer tests with expected atomic totals.",
+    annotations: {
+      title: "Paid Base USDC Importer Suite (x402)",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        count: { type: "integer", minimum: 1, maximum: 240 },
+        category: { type: "string", enum: ["all", "valid_finalized", "duplicate_log_index", "pending_unfinalized", "wrong_network_chain", "wrong_token_contract", "precision_decimal_drift", "zero_value_or_reverted", "multi_transfer_split_tx"] },
+        seed: { type: "string", maxLength: 64 },
+      },
+    },
+  },
+  {
+    name: "check_duplicate_base_usdc_payment_paid",
+    description:
+      "Paid x402 endpoint ($0.003 Base USDC): detect duplicate Base USDC settlements via eth_getLogs.",
+    annotations: {
+      title: "Paid Base USDC Duplicate Detector (x402)",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        txHash: { type: "string", minLength: 66, maxLength: 66 },
+        sender: { type: "string", minLength: 42, maxLength: 42 },
+        recipient: { type: "string", minLength: 42, maxLength: 42 },
+        amountUsd: { type: "number", minimum: 0 },
+        lookbackBlocks: { type: "integer", minimum: 1, maximum: 10000 },
+      },
+    },
+  },
 ];
 
 export const MCP_TOOLS = TOOL_LIST;
@@ -278,6 +370,20 @@ export async function handleMcpRequest({ body, headers = {}, baseUrl = "https://
       return jsonRpcOk(id, toolTextResult(data));
     }
 
+    if (toolName === "generate_receipt_importer_suite") {
+      const errMsg = validateImporterSuiteParams(args);
+      if (errMsg) return jsonRpcOk(id, toolTextResult({ error: errMsg }, true));
+      const data = generateImporterSuite(args);
+      return jsonRpcOk(id, toolTextResult(data));
+    }
+
+    if (toolName === "check_duplicate_base_usdc_payment") {
+      const errMsg = validateDuplicateCheckParams(args);
+      if (errMsg) return jsonRpcOk(id, toolTextResult({ error: errMsg }, true));
+      const data = await checkDuplicateBaseUsdcPayment(args);
+      return jsonRpcOk(id, toolTextResult(data));
+    }
+
     if (toolName === "verify_usdc_receipt_paid") {
       return handlePaidMcpCall({
         id,
@@ -317,6 +423,34 @@ export async function handleMcpRequest({ body, headers = {}, baseUrl = "https://
         description: "EVM tx finality grade, confirmations & block timestamp oracle ($0.002 Base USDC)",
         validator: validateVerifyParams,
         runner: () => checkTxFinality(args),
+      });
+    }
+
+    if (toolName === "generate_receipt_importer_suite_paid") {
+      return handlePaidMcpCall({
+        id,
+        args,
+        headers,
+        meta,
+        resourceUrl: `${baseUrl}/api/receipt/importer-suite`,
+        amountAtomic: PRICING.importerSuiteAtomic,
+        description: "Base USDC receipt importer synthetic test suite & accuracy grader ($0.005 Base USDC)",
+        validator: validateImporterSuiteParams,
+        runner: () => generateImporterSuite(args),
+      });
+    }
+
+    if (toolName === "check_duplicate_base_usdc_payment_paid") {
+      return handlePaidMcpCall({
+        id,
+        args,
+        headers,
+        meta,
+        resourceUrl: `${baseUrl}/api/receipt/duplicate-check`,
+        amountAtomic: PRICING.duplicateCheckAtomic,
+        description: "Base Mainnet duplicate USDC payment detector via eth_getLogs ($0.003 Base USDC)",
+        validator: validateDuplicateCheckParams,
+        runner: () => checkDuplicateBaseUsdcPayment(args),
       });
     }
 

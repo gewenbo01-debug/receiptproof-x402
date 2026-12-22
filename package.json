@@ -1,7 +1,7 @@
 {
   "name": "receiptproof-x402",
-  "version": "1.0.0",
-  "description": "Zero-API-key 5-chain USDC/USDT Transfer Receipt Evidence, Batch Escrow Reconciliation & Tx Finality Oracle (Remote MCP, CLI, $19 Anti-Replay Kit & x402 Base USDC).",
+  "version": "1.1.0",
+  "description": "Zero-API-key 5-chain USDC/USDT Transfer Receipt Evidence, Duplicate Base USDC Payment Check, Importer Test Suite & Finality Oracle (Remote MCP, CLI, $19 Anti-Replay Kit & x402 Base USDC).",
   "type": "module",
   "main": "server.js",
   "bin": {

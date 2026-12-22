@@ -4,8 +4,10 @@ import http from "node:http";
 import { EVM_PAYMENT_CHAINS, PAY_TO_ADDRESS } from "../src/config.js";
 import {
   batchVerifyReceipts,
+  checkDuplicateBaseUsdcPayment,
   checkTxFinality,
   decodeReceiptTransfers,
+  generateImporterSuite,
   verifyStablecoinReceipt,
 } from "../src/receiptEngine.js";
 import { routeRequest } from "../src/router.js";
@@ -47,6 +49,31 @@ function makeMockFetcher({ status = "0x1", amountAtomic = 19_000_000n, tokenAddr
               },
             ],
           },
+        }),
+      };
+    }
+    if (body.method === "eth_getLogs") {
+      return {
+        ok: true,
+        json: async () => ({
+          jsonrpc: "2.0",
+          id: 1,
+          result: [
+            {
+              transactionHash: SAMPLE_TX,
+              blockNumber: "0x2760000",
+              logIndex: "0x2",
+              topics: [TRANSFER_TOPIC, PAD("0x1111111111111111111111111111111111111111"), PAD(PAY_TO_ADDRESS)],
+              data: `0x${amountAtomic.toString(16)}`,
+            },
+            {
+              transactionHash: SAMPLE_TX_2,
+              blockNumber: "0x276000a",
+              logIndex: "0x1",
+              topics: [TRANSFER_TOPIC, PAD("0x1111111111111111111111111111111111111111"), PAD(PAY_TO_ADDRESS)],
+              data: `0x${amountAtomic.toString(16)}`,
+            },
+          ],
         }),
       };
     }
@@ -121,17 +148,19 @@ async function runTests() {
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    for (const p of ["/", "/api/health", "/api/sample/verify", "/api/sample/batch", "/api/sample/finality", "/api/preview", "/api/kit-manifest", "/api/sample-kit", "/proof", "/badge.svg", "/openapi.json", "/.well-known/x402.json", "/.well-known/mcp.json", "/llms.txt", "/sitemap.xml", "/robots.txt", "/icon.svg"]) {
+    for (const p of ["/", "/api/health", "/api/sample/verify", "/api/sample/batch", "/api/sample/finality", "/api/sample/importer-suite", "/api/sample/duplicate-check", "/api/preview", "/api/kit-manifest", "/api/sample-kit", "/proof", "/badge.svg", "/openapi.json", "/.well-known/x402.json", "/.well-known/mcp.json", "/llms.txt", "/sitemap.xml", "/robots.txt", "/icon.svg"]) {
       const r = await fetch(`${baseUrl}${p}`);
       assert.equal(r.status, 200, `GET ${p} failed with ${r.status}`);
       const h = await fetch(`${baseUrl}${p}`, { method: "HEAD" });
       assert.equal(h.status, 200, `HEAD ${p} failed with ${h.status}`);
     }
 
-    for (const paid of ["/api/receipt/verify", "/api/receipt/batch", "/api/receipt/finality"]) {
+    for (const paid of ["/api/receipt/verify", "/api/receipt/batch", "/api/receipt/finality", "/api/receipt/importer-suite", "/api/receipt/duplicate-check"]) {
       const r = await fetch(`${baseUrl}${paid}`);
-      assert.equal(r.status, 402, `Expected 402 on ${paid}`);
-      assert.ok(r.headers.get("payment-required"), `Missing PAYMENT-REQUIRED header on ${paid}`);
+      assert.equal(r.status, 402, `Expected 402 on GET ${paid}`);
+      assert.ok(r.headers.get("payment-required"), `Missing PAYMENT-REQUIRED header on GET ${paid}`);
+      const rPost = await fetch(`${baseUrl}${paid}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      assert.equal(rPost.status, 402, `Expected 402 on POST ${paid}`);
     }
 
     const mcpInit = await fetch(`${baseUrl}/mcp`, {
@@ -146,26 +175,62 @@ async function runTests() {
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
     });
     const listJson = await mcpList.json();
-    assert.equal(listJson.result.tools.length, 6);
+    assert.equal(listJson.result.tools.length, 10);
     for (const tool of listJson.result.tools) {
       assert.equal(tool.annotations.readOnlyHint, true);
       assert.equal(tool.inputSchema.additionalProperties, false);
     }
+
+    const mcpSuite = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "generate_receipt_importer_suite", arguments: { count: 16 } } }),
+    });
+    const suiteJson = await mcpSuite.json();
+    assert.equal(suiteJson.result.structuredContent.caseCount, 16);
   } finally {
     server.close();
   }
 
-  // 8. CLI --sample and --stdio roundtrip
+  // 7b. Importer suite 240 cases + grading + duplicate Base USDC check
+  const suite240 = generateImporterSuite({ count: 240, seed: "ci-check" });
+  assert.equal(suite240.caseCount, 240);
+  assert.equal(suite240.totalEventRows, 330);
+  const graded = generateImporterSuite({
+    count: 8,
+    seed: "ci-grade",
+    submissions: suite240.cases.slice(0, 8).map((c, idx) => ({
+      caseId: `case-${String(idx + 1).padStart(3, "0")}`,
+      accepted: c.expectedAccepted,
+      atomicAmount: c.expectedAtomicAmount,
+    })),
+  });
+  assert.equal(graded.grading.gradedCount, 8);
+
+  const dupRes = await checkDuplicateBaseUsdcPayment(
+    { txHash: SAMPLE_TX, lookbackBlocks: 1000 },
+    makeMockFetcher()
+  );
+  assert.equal(dupRes.isDuplicate, true);
+  assert.equal(dupRes.duplicateRisk, "DUPLICATE_DETECTED");
+  assert.equal(dupRes.uniqueTxCount, 2);
+  assert.equal(dupRes.totalSettledUsd, 38);
+
+  // 8. CLI --sample, --importer-suite, and --stdio roundtrip
   const cliSample = spawnSync("node", ["bin/cli.mjs", "--sample"], { encoding: "utf8" });
   assert.equal(cliSample.status, 0);
   assert.equal(JSON.parse(cliSample.stdout).verified, true);
+
+  const cliSuite = spawnSync("node", ["bin/cli.mjs", "--importer-suite", "--count", "16"], { encoding: "utf8" });
+  assert.equal(cliSuite.status, 0);
+  assert.equal(JSON.parse(cliSuite.stdout).caseCount, 16);
 
   const stdioRes = spawnSync("node", ["bin/cli.mjs", "--stdio"], {
     input: `${JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/list", params: {} })}\n`,
     encoding: "utf8",
   });
   assert.equal(stdioRes.status, 0);
-  assert.equal(JSON.parse(stdioRes.stdout.trim()).result.tools.length, 6);
+  assert.equal(JSON.parse(stdioRes.stdout.trim()).result.tools.length, 10);
 
   console.log("PASS: All ReceiptProof x402 unit, anti-replay, ZIP, HTTP, 402, and stdio MCP checks passed.");
 }

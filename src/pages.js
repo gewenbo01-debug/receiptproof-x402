@@ -167,6 +167,8 @@ export function renderHomePage(baseUrl = CANONICAL_URL) {
       <a class="pill" href="/api/sample/verify" target="_blank">GET /api/sample/verify</a>
       <a class="pill" href="/api/sample/batch" target="_blank">GET /api/sample/batch</a>
       <a class="pill" href="/api/sample/finality" target="_blank">GET /api/sample/finality</a>
+      <a class="pill" href="/api/sample/importer-suite" target="_blank">GET /api/sample/importer-suite</a>
+      <a class="pill" href="/api/sample/duplicate-check" target="_blank">GET /api/sample/duplicate-check</a>
       <a class="pill" href="/proof" target="_blank">Shareable Proof Page (/proof)</a>
     </div>
     <pre id="preview-out" style="margin-top:14px;">Click "Inspect Receipt" or paste a 0x txHash to decode ERC-20 Transfer logs and block finality.</pre>
@@ -181,13 +183,16 @@ export function renderHomePage(baseUrl = CANONICAL_URL) {
           <tr><td class="mono">/api/receipt/verify</td><td class="pos">$0.003</td><td>5-chain USDC/USDT log decode, recipient/minUSD match &amp; SHA-256 evidenceHash</td></tr>
           <tr><td class="mono">/api/receipt/batch</td><td class="pos">$0.005</td><td>Parallel batch verification (up to 10 txHashes) + duplicate replay blocker</td></tr>
           <tr><td class="mono">/api/receipt/finality</td><td class="pos">$0.002</td><td>L1/L2 confirmations, block timestamp, gas used &amp; FINALIZED grade</td></tr>
+          <tr><td class="mono">/api/receipt/importer-suite</td><td class="pos">$0.005</td><td>Up to 240 synthetic Base USDC importer reconciliation tests &amp; accuracy grader (vs $0.04)</td></tr>
+          <tr><td class="mono">/api/receipt/duplicate-check</td><td class="pos">$0.003</td><td>Base Mainnet duplicate USDC settlement scan via eth_getLogs by txHash or sender/recipient (vs $0.01)</td></tr>
         </tbody>
       </table>
     </div>
     <div class="card">
       <h2>Zero-Cost Local CLI &amp; Remote MCP</h2>
-      <p>6 read-only annotated tools (<span class="mono">readOnlyHint: true</span>) via Streamable HTTP or local stdio:</p>
+      <p>10 read-only annotated tools (<span class="mono">readOnlyHint: true</span>) via Streamable HTTP or local stdio:</p>
       <pre>npx -y github:gewenbo01-debug/receiptproof-x402 --sample
+npx -y github:gewenbo01-debug/receiptproof-x402 --importer-suite --count 240
 npx -y github:gewenbo01-debug/receiptproof-x402 --verify 0x... --chain base
 npx -y github:gewenbo01-debug/receiptproof-x402 --stdio</pre>
       <p class="mono" style="margin-top:10px;">Remote MCP: ${esc(baseUrl)}/mcp</p>

@@ -4,7 +4,7 @@
 
 export const SERVICE_ID = "receiptproof-x402";
 export const SERVICE_NAME = "ReceiptProof x402";
-export const SERVICE_VERSION = "1.0.0";
+export const SERVICE_VERSION = "1.1.0";
 export const CANONICAL_URL = "https://receipt.psyverse.fun";
 export const GITHUB_REPO_URL = "https://github.com/gewenbo01-debug/receiptproof-x402";
 export const GLAMA_CONNECTOR_URL = "https://glama.ai/mcp/connectors/io.github.gewenbo01-debug/receiptproof-x402";
@@ -24,6 +24,8 @@ export const PRICING = {
   verifyAtomic: "3000", // $0.003 USDC on Base
   batchAtomic: "5000", // $0.005 USDC on Base
   finalityAtomic: "2000", // $0.002 USDC on Base
+  importerSuiteAtomic: "5000", // $0.005 USDC on Base (vs $0.04 Six Places)
+  duplicateCheckAtomic: "3000", // $0.003 USDC on Base (vs $0.01 Tracepair)
   kitUsd: 19,
   kitAtomic: 19_000_000,
 };

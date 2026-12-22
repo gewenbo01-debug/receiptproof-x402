@@ -19,11 +19,17 @@ import { MCP_TOOLS, handleMcpRequest } from "./mcp.js";
 import { renderBadgeSvg, renderGuidePage, renderHomePage, renderProofPage } from "./pages.js";
 import {
   batchVerifyReceipts,
+  checkDuplicateBaseUsdcPayment,
   checkTxFinality,
+  generateImporterSuite,
   getSampleBatch,
+  getSampleDuplicateCheck,
   getSampleFinality,
+  getSampleImporterSuite,
   getSampleVerify,
   validateBatchParams,
+  validateDuplicateCheckParams,
+  validateImporterSuiteParams,
   validateVerifyParams,
   verifyStablecoinReceipt,
 } from "./receiptEngine.js";
@@ -280,6 +286,14 @@ export async function routeRequest(req, res) {
       return sendJson(req, res, 200, getSampleFinality());
     }
 
+    if (pathname === "/api/sample/importer-suite" && (req.method === "GET" || req.method === "HEAD")) {
+      return sendJson(req, res, 200, getSampleImporterSuite());
+    }
+
+    if (pathname === "/api/sample/duplicate-check" && (req.method === "GET" || req.method === "HEAD")) {
+      return sendJson(req, res, 200, getSampleDuplicateCheck());
+    }
+
     if (pathname === "/api/kit-manifest" && (req.method === "GET" || req.method === "HEAD")) {
       return sendJson(req, res, 200, getKitManifest());
     }
@@ -437,6 +451,93 @@ export async function routeRequest(req, res) {
         },
         validateInput: () => validateVerifyParams(params),
         runner: () => checkTxFinality(params),
+      });
+    }
+
+    if (pathname === "/api/receipt/importer-suite") {
+      const body = req.method === "POST" ? await readJsonBody(req) : {};
+      const rawCount = parsedUrl.searchParams.get("count") ?? body.count;
+      const params = {
+        count: rawCount !== undefined && rawCount !== null && rawCount !== "" ? Number(rawCount) : 24,
+        category: parsedUrl.searchParams.get("category") ?? body.category ?? "all",
+        seed: parsedUrl.searchParams.get("seed") ?? body.seed ?? "base-usdc-v1",
+        submissions: body.submissions ?? null,
+      };
+      const compactSample = getSampleImporterSuite();
+      const compactExample = {
+        service: compactSample.service,
+        suiteVersion: compactSample.suiteVersion,
+        caseCount: compactSample.caseCount,
+        totalEventRows: compactSample.totalEventRows,
+        expectedAtomicTotal: compactSample.expectedAtomicTotal,
+        expectedDecimalTotal: compactSample.expectedDecimalTotal,
+        suiteSha256: compactSample.suiteSha256,
+      };
+      return handlePaidX402Route({
+        req,
+        res,
+        baseUrl,
+        amountAtomic: PRICING.importerSuiteAtomic,
+        description: "Base USDC receipt importer synthetic test suite up to 240 cases & grading ($0.005 Base USDC)",
+        bazaarMeta: {
+          method: req.method === "POST" ? "POST" : "GET",
+          queryParams: {
+            count: "24",
+            category: "all",
+            seed: "base-usdc-v1",
+          },
+          querySchema: {
+            type: "object",
+            properties: {
+              count: { type: "integer", minimum: 1, maximum: 240 },
+              category: { type: "string" },
+              seed: { type: "string" },
+            },
+          },
+          outputExample: compactExample,
+        },
+        validateInput: () => validateImporterSuiteParams(params),
+        runner: () => generateImporterSuite(params),
+      });
+    }
+
+    if (pathname === "/api/receipt/duplicate-check") {
+      const body = req.method === "POST" ? await readJsonBody(req) : {};
+      const rawLookback = parsedUrl.searchParams.get("lookbackBlocks") ?? body.lookbackBlocks;
+      const params = {
+        txHash: parsedUrl.searchParams.get("txHash") ?? parsedUrl.searchParams.get("tx") ?? body.txHash ?? "",
+        sender: parsedUrl.searchParams.get("sender") ?? body.sender ?? "",
+        recipient: parsedUrl.searchParams.get("recipient") ?? body.recipient ?? "",
+        amountUsd: parsedUrl.searchParams.get("amountUsd") ?? body.amountUsd ?? null,
+        amountAtomic: parsedUrl.searchParams.get("amountAtomic") ?? body.amountAtomic ?? "",
+        lookbackBlocks: rawLookback !== undefined && rawLookback !== null && rawLookback !== "" ? Number(rawLookback) : 1500,
+      };
+      return handlePaidX402Route({
+        req,
+        res,
+        baseUrl,
+        amountAtomic: PRICING.duplicateCheckAtomic,
+        description: "Base Mainnet duplicate USDC payment detector by txHash or sender/recipient/amount ($0.003 Base USDC)",
+        bazaarMeta: {
+          method: req.method === "POST" ? "POST" : "GET",
+          queryParams: {
+            txHash: "0x4e7c9b7f98d8b2e3a1f05f29c7b6a12d5e7f890123456789abcdef0123456789",
+            lookbackBlocks: "1500",
+          },
+          querySchema: {
+            type: "object",
+            properties: {
+              txHash: { type: "string" },
+              sender: { type: "string" },
+              recipient: { type: "string" },
+              amountUsd: { type: "number" },
+              lookbackBlocks: { type: "integer" },
+            },
+          },
+          outputExample: getSampleDuplicateCheck(),
+        },
+        validateInput: () => validateDuplicateCheckParams(params),
+        runner: () => checkDuplicateBaseUsdcPayment(params),
       });
     }
 

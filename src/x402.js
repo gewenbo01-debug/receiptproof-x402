@@ -34,6 +34,7 @@ export function buildPaymentRequiredBody({
     chain: "base",
     txHash: "0x4e7c9b7f98d8b2e3a1f05f29c7b6a12d5e7f890123456789abcdef0123456789",
   };
+  const httpMethod = bazaarMeta?.method || "GET";
   const outputExample = bazaarMeta?.outputExample || getSampleVerify();
 
   return {
@@ -55,7 +56,7 @@ export function buildPaymentRequiredBody({
         info: {
           input: {
             type: "http",
-            method: "GET",
+            method: httpMethod,
             queryParams,
             headers: {
               "PAYMENT-SIGNATURE": "x402 EIP-3009 USDC payment signature (Base mainnet)",
@@ -73,7 +74,7 @@ export function buildPaymentRequiredBody({
             input: {
               type: "object",
               properties: {
-                method: { type: "string", const: "GET" },
+                method: { type: "string", const: httpMethod },
                 queryParams: bazaarMeta?.querySchema || {
                   type: "object",
                   properties: {
