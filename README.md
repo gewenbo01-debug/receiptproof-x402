@@ -1,5 +1,7 @@
 # ReceiptProof x402
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-gewenbo01-debug-receiptproof-x402-793c0d24/badge.svg)](https://www.tensorblock.co/mcp/servers/github-gewenbo01-debug-receiptproof-x402-793c0d24)
+
 Zero-API-key 5-chain USDC/USDT Transfer Receipt Evidence, Batch Payout Reconciliation & EVM Finality Oracle (Base, Arbitrum, Polygon, Ethereum, Optimism) for AI agents and crypto SaaS checkouts.
 
 ## Links
